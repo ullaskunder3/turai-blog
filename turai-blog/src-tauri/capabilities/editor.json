@@ -1,0 +1,28 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "editor-capability",
+    "description": "Allows editor windows to read/write files",
+    "windows": [
+        "main"
+    ],
+    "platforms": [
+        "windows",
+        "macOS",
+        "linux"
+    ],
+    "permissions": [
+        "core:default",
+        "opener:default",
+        "dialog:default",
+        "fs:default",
+        "fs:read-all",
+        "fs:write-files",
+        "fs:allow-create",
+        {
+            "identifier": "fs:scope",
+            "allow": [
+                "**"
+            ]
+        }
+    ]
+}
