@@ -1,6 +1,6 @@
-use tauri::{Manager, State};
-use tauri::http::Response;
 use std::{fs, path::PathBuf, sync::Mutex};
+use tauri::http::Response;
+use tauri::{Manager, State};
 
 // Shared app state to hold the current workspace path
 struct WorkspaceState(Mutex<Option<PathBuf>>);
@@ -8,7 +8,7 @@ struct WorkspaceState(Mutex<Option<PathBuf>>);
 // Helper to read files and determine mime type
 fn serve_file(path: &PathBuf) -> Result<(Vec<u8>, String), String> {
     let content = fs::read(path).map_err(|e| format!("Failed to read file: {}", e))?;
-    
+
     let mime = match path.extension().and_then(|s| s.to_str()) {
         Some("png") => "image/png",
         Some("jpg") | Some("jpeg") => "image/jpeg",
@@ -17,7 +17,7 @@ fn serve_file(path: &PathBuf) -> Result<(Vec<u8>, String), String> {
         Some("svg") => "image/svg+xml",
         _ => "application/octet-stream",
     };
-    
+
     Ok((content, mime.to_string()))
 }
 
@@ -49,27 +49,41 @@ pub fn run() {
             println!("🔵 Full URI: {}", uri_str);
             let uri_path = uri_str.trim_start_matches("workspace://");
             println!("🔵 Path after trim: {}", uri_path);
-            
+
+            let path_part = if uri_path.starts_with("localhost/") {
+                &uri_path["localhost/".len()..]
+            } else {
+                uri_path
+            };
+
             // Get workspace directory from state
             let app_handle = ctx.app_handle();
             let state = app_handle.state::<WorkspaceState>();
             let workspace_dir = state.0.lock().unwrap().clone();
-            
+
             let Some(dir) = workspace_dir else {
                 eprintln!("❌ Workspace not set yet!");
-                let response = Response::builder()
-                    .status(400)
-                    .body(Vec::new())
-                    .unwrap();
+                let response = Response::builder().status(400).body(Vec::new()).unwrap();
                 responder.respond(response);
                 return;
             };
-            
+
             println!("🔵 Workspace dir: {:?}", dir);
-            let file_path = dir.join(uri_path);
+            let decoded_path = match urlencoding::decode(path_part) {
+                Ok(decoded) => decoded.into_owned(),
+                Err(e) => {
+                    eprintln!("❌ Failed to decode path: {}", e);
+                    let response = Response::builder().status(400).body(Vec::new()).unwrap();
+                    responder.respond(response);
+                    return;
+                }
+            };
+
+            let file_path = dir.join(decoded_path.to_owned());
+
             println!("📂 Full file path: {:?}", file_path);
             println!("📂 File exists: {}", file_path.exists());
-            
+
             match serve_file(&file_path) {
                 Ok((content, mime)) => {
                     let response = Response::builder()
@@ -82,10 +96,7 @@ pub fn run() {
                 }
                 Err(err) => {
                     eprintln!("❌ Failed to serve file {:?}: {}", file_path, err);
-                    let response = Response::builder()
-                        .status(404)
-                        .body(Vec::new())
-                        .unwrap();
+                    let response = Response::builder().status(404).body(Vec::new()).unwrap();
                     responder.respond(response);
                 }
             }
